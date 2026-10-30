@@ -2,7 +2,7 @@
 
 namespace ManiaLivePlugins\skorlok\tacupmanager;
 
-use ManiaLib\Utils\Singleton;
+use ManiaLive\Utilities\Singleton;
 
 class Config extends Singleton
 {
