@@ -27,7 +27,6 @@ class tacupmanager extends ExpPlugin
 	{
 		/** @var Config $config */
 		$this->config = Config::getInstance();
-		$this->enableDatabase();
 		$this->enableTickerEvent();
 		$this->dataAccess = DataAccess::getInstance();
 		$this->headers = array("Authorization: Bot " . $this->config->discordToken, "Content-Type: application/json; charset=utf-8");
@@ -98,6 +97,12 @@ class tacupmanager extends ExpPlugin
 
 	private function sendResults()
 	{
+		// the rankings come from LocalRecords: without it, the last results are kept
+		if (!$this->isPluginLoaded('\ManiaLivePlugins\eXpansion\LocalRecords\LocalRecords')) {
+			$this->console("LocalRecords is not loaded, results not updated");
+			return;
+		}
+
 		// ensure file exists
 		if (!file_exists($this->config->outputFileName)) {
 			if (!is_dir(dirname($this->config->outputFileName))) {
@@ -275,22 +280,10 @@ class tacupmanager extends ExpPlugin
 
 	private function getSqlResults()
 	{
-		$maps = $this->storage->maps;
-
-		$uids = "";
-		foreach ($maps as $map) {
-			$uids .= $this->db->quote($map->uId) . ",";
+		$uids = array();
+		foreach ($this->storage->maps as $map) {
+			$uids[] = $map->uId;
 		}
-		if ($uids) {
-			$uids = 'WHERE `record_challengeuid` IN (' . trim($uids, ",") . ')';
-		}
-
-		// SQL
-
-		$req = "SELECT `record_challengeuid`, `record_playerlogin`, `record_score`, `player_nickname`, `rank`
-			FROM (SELECT *, row_number() over (partition by `record_challengeuid`, `record_nbLaps`, `score_type` order by `record_score` ASC, `record_date` ASC) as `rank` FROM `exp_records`) temp
-			INNER JOIN exp_players on `record_playerlogin` = `player_login`
-			" . $uids . ";";
 
 		/*
 		[record_challengeuid] => 0qAsXvoCve7RCLRGYnlnjI8YGIb
@@ -299,7 +292,16 @@ class tacupmanager extends ExpPlugin
 		[player_nickname] => $58eM$fffD" ▼$C96$iDirtLess$z$C ► $n$0Θ$FFFǤ$FЯ $z$i$s$fS$FFFkorlok
 		[rank] => 1
 		*/
-		$data = $this->db->execute($req)->fetchArrayOfObject();
+		// ranked in the list shown by LocalRecords on each map
+		$records = $this->callPublicMethod('\ManiaLivePlugins\eXpansion\LocalRecords\LocalRecords', 'getRankedRecords', $uids);
+
+		$data = array();
+		foreach ($records as $row) {
+			// a player missing from exp_players takes a rank but is not shown
+			if ($row['player_nickname'] !== null) {
+				$data[] = (object)$row;
+			}
+		}
 		return $data;
 	}
 
